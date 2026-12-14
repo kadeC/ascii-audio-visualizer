@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const savedScheme = localStorage.getItem('ascii-viz-color-scheme');
+      if (savedScheme === 'light' || savedScheme === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+    } catch (_) {}
+  </script>
+  <title>ASCII Audio Visualizer — Standalone Sound &amp; Glyph Studio</title>
+  <meta name="description" content="Standalone real-time ASCII audio visualizer with selectable audio input devices, system/tab audio capture, built-in synth, audio files, 8 patterns, and 8 themes." />
+  <meta name="theme-color" content="#0b0d12" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar: Brand, App Install / Scheme, and Audio Input Rack -->
+    <header class="panel top-bar">
+      <div class="top-bar-row">
+        <div class="brand">
+          <div class="brand-mark mono" aria-hidden="true">░▓</div>
+          <div>
+            <h1 class="brand-title">ASCII Audio Visualizer</h1>
+            <p id="status-subtitle" class="status-line">
+              Procedural preview active — pick an audio input or start the synth
+            </p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button id="install-app-btn" type="button" class="btn is-hidden">
+            Install App
+          </button>
+          <button id="scheme-toggle-btn" type="button" class="btn" aria-label="Switch app appearance theme">
+            <span id="scheme-label">UI: Auto</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Audio Input Selector & Transport -->
+      <div class="input-rack">
+        <div class="segmented" role="group" aria-label="Audio input source">
+          <button type="button" data-source="device" aria-pressed="false" class="source-btn">Audio Input</button>
+          <button type="button" data-source="system" aria-pressed="false" class="source-btn">Tab / System</button>
+          <button type="button" data-source="file" aria-pressed="false" class="source-btn">Audio File</button>
+          <button type="button" data-source="synth" aria-pressed="true" class="source-btn">Synth</button>
+        </div>
+
+        <!-- Source-specific subcontrols -->
+        <div id="device-controls" class="input-subcontrols is-hidden">
+          <label for="device-select" class="visually-hidden">Audio input device</label>
+          <select id="device-select" class="select-control device-select">
+            <option value="default">Default Audio Input (click Start to list devices)</option>
+          </select>
+          <button id="refresh-devices-btn" type="button" class="btn" title="Refresh audio input devices">
+            Scan Devices
+          </button>
+          <button id="raw-audio-btn" type="button" aria-pressed="true" class="btn toggle-chip" title="Disable browser echo cancellation, noise suppression, and auto-gain for clean music/line-in analysis">
+            Raw Audio
+          </button>
+          <button id="monitor-btn" type="button" aria-pressed="false" class="btn toggle-chip" title="Route input audio to your speakers (keep off for microphones to avoid feedback)">
+            Monitor
+          </button>
+        </div>
+
+        <div id="system-controls" class="input-subcontrols is-hidden">
+          <span class="status-line">Capture audio playing in a browser tab or desktop screen share.</span>
+        </div>
+
+        <div id="file-controls" class="input-subcontrols is-hidden">
+          <input id="audio-file-input" type="file" accept="audio/*" class="visually-hidden" />
+          <label for="audio-file-input" class="btn control-btn">Choose File</label>
+          <span id="file-name-label" class="file-name mono">No file loaded</span>
+        </div>
+
+        <div id="synth-controls" class="input-subcontrols">
+          <label for="groove-select" class="visually-hidden">Built-in synth groove</label>
+          <select id="groove-select" class="select-control">
+            <option value="cyber">Cyber Pulse · 124 BPM</option>
+            <option value="ambient">Ambient Drift · 82 BPM</option>
+            <option value="breakbeat">Breakbeat 808 · 136 BPM</option>
+            <option value="chiptune">Chiptune Arp · 142 BPM</option>
+          </select>
+        </div>
+
+        <!-- Main Transport -->
+        <div class="transport-group">
+          <button id="play-toggle-btn" type="button" aria-pressed="false" class="btn btn-primary">
+            <svg id="play-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M4 2.5l9.5 5.5L4 13.5V2.5z" />
+            </svg>
+            <svg id="pause-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" class="is-hidden" aria-hidden="true">
+              <path d="M3.5 2.5h3v11h-3v-11zm6 0h3v11h-3v-11z" />
+            </svg>
+            <span id="play-toggle-label">Start Synth</span>
+          </button>
+
+          <button id="mute-btn" type="button" aria-pressed="false" aria-label="Mute speaker output" class="btn btn-icon">
+            <svg id="vol-on-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="vol-off-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="is-hidden" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main style="display:flex; flex-direction:column; gap:0.75rem;">
+      <!-- Primary ASCII Visualizer Stage -->
+      <section aria-label="ASCII Visualizer Stage" id="stage-wrapper" class="panel stage-wrapper">
+        <div class="stage-hud">
+          <div class="hud-meta mono">
+            <strong id="hud-pattern">SPECTRUM</strong>
+            <span class="hud-sep" aria-hidden="true">/</span>
+            <span id="hud-theme" class="hud-muted">Phosphor CRT</span>
+            <span class="hud-sep" aria-hidden="true">·</span>
+            <span id="hud-grid" class="hud-muted tabular-nums">0×0</span>
+          </div>
+
+          <div class="hud-right">
+            <div class="meters mono" aria-hidden="true">
+              <span class="meter-item">LOW <span class="band-meter-track"><span id="meter-low" class="band-meter-fill"></span></span></span>
+              <span class="meter-item">MID <span class="band-meter-track"><span id="meter-mid" class="band-meter-fill"></span></span></span>
+              <span class="meter-item">HI <span class="band-meter-track"><span id="meter-high" class="band-meter-fill"></span></span></span>
+              <span id="hud-fps" class="tabular-nums" style="min-width:44px; text-align:right;">60 fps</span>
+            </div>
+
+            <div class="stage-actions">
+              <button id="freeze-btn" type="button" aria-pressed="false" class="btn">Freeze</button>
+              <button id="copy-ascii-btn" type="button" class="btn">Copy ASCII</button>
+              <button id="fullscreen-btn" type="button" aria-label="Toggle fullscreen stage" class="btn">Expand</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-canvas-wrap">
+          <canvas id="ascii-canvas" role="img" aria-label="Real-time ASCII audio visualization canvas"></canvas>
+          <div id="crt-overlay" class="crt-overlay is-active" aria-hidden="true"></div>
+          <div class="drop-overlay" aria-hidden="true">
+            <div class="drop-card">
+              <p class="mono" style="font-weight:600;">Drop audio file to visualize</p>
+              <p style="font-size:0.75rem; opacity:0.8; margin-top:0.25rem;">MP3, WAV, OGG, FLAC, M4A</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="file-seek-bar" class="seek-bar mono is-hidden">
+          <span id="file-time-current" class="tabular-nums">0:00</span>
+          <label for="seek-slider" class="visually-hidden">Audio playback position</label>
+          <input id="seek-slider" type="range" min="0" max="100" step="0.1" value="0" class="rack-slider" style="flex:1;" />
+          <span id="file-time-total" class="tabular-nums">0:00</span>
+        </div>
+      </section>
+
+      <!-- Patterns & Color Themes -->
+      <div class="deck-grid">
+        <section class="panel deck-card" aria-labelledby="patterns-heading">
+          <div class="section-header">
+            <h2 id="patterns-heading" class="section-title">
+              Patterns <span class="section-hint">(Keys 1–8)</span>
+            </h2>
+            <button id="randomize-btn" type="button" class="btn">Shuffle Look</button>
+          </div>
+          <div id="pattern-buttons" class="chip-strip" role="group" aria-label="Visualization patterns"></div>
+        </section>
+
+        <section class="panel deck-card" aria-labelledby="themes-heading">
+          <div class="section-header">
+            <h2 id="themes-heading" class="section-title">
+              Color Themes <span class="section-hint">(Key T)</span>
+            </h2>
+            <span id="theme-polarity" class="mono hud-muted" style="font-size:0.74rem;">Dark</span>
+          </div>
+          <div id="theme-buttons" class="chip-strip" role="group" aria-label="Color themes"></div>
+        </section>
+      </div>
+
+      <!-- Glyphs & Signal Rack -->
+      <section class="panel rack-card" aria-labelledby="tuning-heading">
+        <div class="rack-header">
+          <h2 id="tuning-heading" class="section-title">Glyphs &amp; Signal Rack</h2>
+
+          <div class="rack-toggles">
+            <div class="inline-field">
+              <label for="charset-select">Charset</label>
+              <select id="charset-select" class="select-control mono">
+                <option value="classic">Classic · .:-=+*#%@</option>
+                <option value="blocks">Blocks · ░▒▓█</option>
+                <option value="braille">Braille · ⠁⠃⠇⠏⠟⠿⣿</option>
+                <option value="tech">Tech · ·-+xX#</option>
+                <option value="matrix">Katakana · ｦｧｨｳｴｵ01</option>
+                <option value="binary">Binary · .01</option>
+              </select>
+            </div>
+
+            <button id="crt-btn" type="button" aria-pressed="true" class="btn toggle-chip">CRT Glow</button>
+            <button id="mirror-btn" type="button" aria-pressed="false" class="btn toggle-chip">Mirror</button>
+            <button id="invert-btn" type="button" aria-pressed="false" class="btn toggle-chip">Invert Ramp</button>
+          </div>
+        </div>
+
+        <div class="sliders-grid">
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="density-slider">Grid Density</label>
+              <span id="density-readout" class="slider-value mono tabular-nums">Medium</span>
+            </div>
+            <input id="density-slider" type="range" min="9" max="20" step="1" value="13" class="rack-slider" />
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="gain-slider">Sensitivity</label>
+              <span id="gain-readout" class="slider-value mono tabular-nums">1.3×</span>
+            </div>
+            <input id="gain-slider" type="range" min="0.5" max="3.0" step="0.1" value="1.3" class="rack-slider" />
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="smooth-slider">Smoothing</label>
+              <span id="smooth-readout" class="slider-value mono tabular-nums">78%</span>
+            </div>
+            <input id="smooth-slider" type="range" min="0.15" max="0.94" step="0.01" value="0.78" class="rack-slider" />
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="speed-slider">Flow Speed</label>
+              <span id="speed-readout" class="slider-value mono tabular-nums">1.0×</span>
+            </div>
+            <input id="speed-slider" type="range" min="0.2" max="2.4" step="0.1" value="1.0" class="rack-slider" />
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="shortcuts">
+        <span><kbd>Space</kbd> Start/Stop</span>
+        <span><kbd>1–8</kbd> Pattern</span>
+        <span><kbd>T</kbd> Theme</span>
+        <span><kbd>C</kbd> Charset</span>
+        <span><kbd>F</kbd> Freeze</span>
+        <span><kbd>M</kbd> Mute</span>
+      </div>
+      <span>Tip: Drop any audio file onto the stage, or pick a mic / loopback device in Audio Input</span>
+    </footer>
+  </div>
+
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>

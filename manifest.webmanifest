@@ -1,0 +1,20 @@
+{
+  "name": "ASCII Audio Visualizer",
+  "short_name": "ASCII Viz",
+  "description": "Real-time ASCII audio visualizer with selectable audio input devices, tab/system audio capture, multiple reactive patterns, and color themes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090b0f",
+  "theme_color": "#090b0f",
+  "categories": ["music", "utilities", "entertainment"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

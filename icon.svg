@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#050b07"/>
+  <rect x="24" y="24" width="464" height="464" rx="88" fill="none" stroke="#166534" stroke-width="10"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700" font-size="44" text-anchor="middle">
+    <text x="116" y="388" fill="#166534">====</text>
+    <text x="116" y="340" fill="#22c55e">####</text>
+    <text x="116" y="292" fill="#22c55e">%%%%</text>
+    <text x="116" y="244" fill="#86efac">@@@@</text>
+    <text x="116" y="196" fill="#f0fdf4">====</text>
+
+    <text x="256" y="388" fill="#166534">====</text>
+    <text x="256" y="340" fill="#22c55e">####</text>
+    <text x="256" y="292" fill="#22c55e">%%%%</text>
+    <text x="256" y="244" fill="#86efac">@@@@</text>
+    <text x="256" y="196" fill="#86efac">@@@@</text>
+    <text x="256" y="148" fill="#f0fdf4">====</text>
+
+    <text x="396" y="388" fill="#166534">====</text>
+    <text x="396" y="340" fill="#22c55e">####</text>
+    <text x="396" y="292" fill="#86efac">@@@@</text>
+    <text x="396" y="244" fill="#f0fdf4">====</text>
+  </g>
+</svg>
