@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ascii-audio-viz-v1';
+const CACHE_NAME = 'ascii-audio-viz-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,9 @@ const ASSETS = [
   './app.js',
   './manifest.webmanifest',
   './icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {

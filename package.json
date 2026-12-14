@@ -1,0 +1,123 @@
+{
+  "name": "ascii-audio-visualizer",
+  "desktopName": "ascii-audio-visualizer.desktop",
+  "version": "1.0.0",
+  "description": "Multiplatform standalone ASCII audio visualizer with selectable audio input devices, desktop/tab audio capture, 8 patterns, and 8 themes.",
+  "author": "kadeC",
+  "license": "MIT",
+  "main": "electron/main.js",
+  "homepage": "https://github.com/kadeC/ascii-audio-visualizer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kadeC/ascii-audio-visualizer.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.kadec.ascii-audio-visualizer",
+    "productName": "ASCII Audio Visualizer",
+    "artifactName": "ASCII-Audio-Visualizer-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "app.js",
+      "manifest.webmanifest",
+      "sw.js",
+      "icon.svg",
+      "icons/**/*",
+      "build/icon.png",
+      "electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "build/icon.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "ASCII Audio Visualizer uses your selected microphone or audio interface to visualize live audio.",
+        "NSAudioCaptureUsageDescription": "ASCII Audio Visualizer captures desktop audio to visualize playing music in real time."
+      },
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "ASCII Audio Visualizer"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "ASCII-Audio-Visualizer-${version}-win-${arch}-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "ASCII-Audio-Visualizer-${version}-win-${arch}-Portable.${ext}"
+    },
+    "linux": {
+      "category": "Audio;Music;Utility",
+      "icon": "build/icon.png",
+      "maintainer": "kadeC",
+      "syncDesktopName": true,
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -534,6 +534,34 @@
   }
 
   // --- Audio Input Device Enumeration & Selection ---
+  const isElectronApp = !!(window.desktopApp && window.desktopApp.isElectron);
+
+  if (isElectronApp) {
+    const sysBtn = sourceButtons.find((b) => b.dataset.source === 'system');
+    if (sysBtn) sysBtn.textContent = 'Desktop Audio';
+    const sysHint = systemControlsEl.querySelector('.status-line');
+    if (sysHint) {
+      sysHint.textContent =
+        window.desktopApp.platform === 'linux'
+          ? 'Capture system audio via desktop capture or choose a PipeWire/PulseAudio Monitor in Audio Input.'
+          : 'Capture live system desktop audio directly via native OS loopback (no virtual cable required).';
+    }
+  }
+
+  async function ensureDesktopMicPermission() {
+    if (isElectronApp && typeof window.desktopApp.requestMicAccess === 'function') {
+      try {
+        const res = await window.desktopApp.requestMicAccess();
+        if (res && res.granted === false) {
+          statusSubtitle.textContent = 'Microphone permission denied in OS privacy settings — grant access to ASCII Audio Visualizer';
+          announce('Microphone permission denied');
+          return false;
+        }
+      } catch (_) {}
+    }
+    return true;
+  }
+
   async function populateAudioDevices(requestPermission = false) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
       deviceSelect.innerHTML = '<option value="default">Audio input API unavailable in this browser</option>';
@@ -541,11 +569,13 @@
     }
 
     if (requestPermission && navigator.mediaDevices.getUserMedia) {
+      const ok = await ensureDesktopMicPermission();
+      if (!ok) return [];
       try {
         const probe = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         probe.getTracks().forEach((t) => t.stop());
       } catch (err) {
-        statusSubtitle.textContent = 'Microphone / input permission denied — allow access in browser settings to list devices';
+        statusSubtitle.textContent = 'Microphone / input permission denied — allow access in system settings to list devices';
         announce('Audio input permission denied');
         return [];
       }
@@ -627,6 +657,9 @@
       announce('Audio input unavailable');
       return false;
     }
+
+    const permitted = await ensureDesktopMicPermission();
+    if (!permitted) return false;
 
     stopLiveStream();
     await ensureAudioContext();
@@ -1039,7 +1072,11 @@
     if (state.source === 'device') {
       playToggleLabel.textContent = state.isPlaying ? 'Stop Input' : 'Start Input';
     } else if (state.source === 'system') {
-      playToggleLabel.textContent = state.isPlaying ? 'Stop Capture' : 'Capture Tab';
+      playToggleLabel.textContent = state.isPlaying
+        ? 'Stop Capture'
+        : isElectronApp
+          ? 'Capture Desktop'
+          : 'Capture Tab';
     } else if (state.source === 'file') {
       playToggleLabel.textContent = state.isPlaying ? 'Pause File' : 'Play File';
     } else {
