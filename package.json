@@ -1,7 +1,7 @@
 {
   "name": "ascii-audio-visualizer",
   "desktopName": "ascii-audio-visualizer.desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Multiplatform standalone ASCII audio visualizer with selectable audio input devices, desktop/tab audio capture, 8 patterns, and 8 themes.",
   "author": "kadeC",
   "license": "MIT",
