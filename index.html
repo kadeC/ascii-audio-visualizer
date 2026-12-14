@@ -143,6 +143,10 @@
             </div>
 
             <div class="stage-actions">
+              <div id="scope-mode-group" class="segmented segmented-compact is-hidden" role="group" aria-label="Oscilloscope axis mode">
+                <button type="button" data-scope-mode="yt" aria-pressed="true" class="seg-btn scope-mode-btn" title="Time on X-axis, amplitude on Y-axis">Y-T</button>
+                <button type="button" data-scope-mode="xy" aria-pressed="false" class="seg-btn scope-mode-btn" title="Cartesian X-Y stereo/phase oscilloscope">X-Y</button>
+              </div>
               <button id="freeze-btn" type="button" aria-pressed="false" class="btn">Freeze</button>
               <button id="copy-ascii-btn" type="button" class="btn">Copy ASCII</button>
               <button id="fullscreen-btn" type="button" aria-label="Toggle fullscreen stage" class="btn">Expand</button>

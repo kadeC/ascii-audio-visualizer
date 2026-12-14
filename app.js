@@ -164,6 +164,7 @@
     isMuted: false,
     isFrozen: false,
     crtGlow: saved.crtGlow !== undefined ? !!saved.crtGlow : true,
+    scopeMode: saved.scopeMode === 'xy' ? 'xy' : 'yt',
     mirror: !!saved.mirror,
     invertRamp: !!saved.invertRamp,
     densityVal: typeof saved.densityVal === 'number' ? saved.densityVal : 13,
@@ -198,6 +199,7 @@
           selectedDeviceId: state.selectedDeviceId,
           rawAudio: state.rawAudio,
           crtGlow: state.crtGlow,
+          scopeMode: state.scopeMode,
           mirror: state.mirror,
           invertRamp: state.invertRamp,
           densityVal: state.densityVal,
@@ -237,7 +239,7 @@
   const crtOverlay = document.getElementById('crt-overlay');
   const patternButtonsEl = document.getElementById('pattern-buttons');
   const themeButtonsEl = document.getElementById('theme-buttons');
-  const sourceButtons = Array.from(document.querySelectorAll('.source-btn'));
+  const sourceButtons = Array.from(document.querySelectorAll('[data-source]'));
 
   const deviceControlsEl = document.getElementById('device-controls');
   const systemControlsEl = document.getElementById('system-controls');
@@ -277,6 +279,8 @@
   const meterHigh = document.getElementById('meter-high');
   const themePolarity = document.getElementById('theme-polarity');
 
+  const scopeModeGroup = document.getElementById('scope-mode-group');
+  const scopeModeButtons = Array.from(document.querySelectorAll('.scope-mode-btn'));
   const freezeBtn = document.getElementById('freeze-btn');
   const copyAsciiBtn = document.getElementById('copy-ascii-btn');
   const fullscreenBtn = document.getElementById('fullscreen-btn');
@@ -477,9 +481,13 @@
   // ==========================================================================
   let audioCtx = null;
   let analyser = null;
+  let analyserL = null;
+  let analyserR = null;
   let masterGain = null;
   let freqData = new Uint8Array(512);
   let timeData = new Uint8Array(1024);
+  let timeDataL = new Uint8Array(1024);
+  let timeDataR = new Uint8Array(1024);
 
   let synthTimer = null;
   let synthStep = 0;
@@ -501,6 +509,16 @@
       analyser.fftSize = 1024;
       analyser.smoothingTimeConstant = state.smoothing;
 
+      // Stereo splitter for true Left (X) vs Right (Y) oscilloscope plotting
+      const splitter = audioCtx.createChannelSplitter(2);
+      analyserL = audioCtx.createAnalyser();
+      analyserR = audioCtx.createAnalyser();
+      analyserL.fftSize = 1024;
+      analyserR.fftSize = 1024;
+      analyser.connect(splitter);
+      splitter.connect(analyserL, 0);
+      splitter.connect(analyserR, 1);
+
       masterGain = audioCtx.createGain();
       masterGain.gain.value = 0;
       analyser.connect(masterGain);
@@ -508,6 +526,8 @@
 
       freqData = new Uint8Array(analyser.frequencyBinCount);
       timeData = new Uint8Array(analyser.fftSize);
+      timeDataL = new Uint8Array(analyserL.fftSize);
+      timeDataR = new Uint8Array(analyserR.fftSize);
     }
     if (audioCtx.state === 'suspended') {
       return audioCtx.resume();
@@ -904,7 +924,7 @@
     noise.stop(time + 0.08);
   }
 
-  function triggerTone(freq, time, duration, wave, vol, cutoff) {
+  function triggerTone(freq, time, duration, wave, vol, cutoff, pan = 0) {
     const osc = audioCtx.createOscillator();
     const filter = audioCtx.createBiquadFilter();
     const gain = audioCtx.createGain();
@@ -922,7 +942,14 @@
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(analyser);
+    if (pan !== 0 && typeof audioCtx.createStereoPanner === 'function') {
+      const panner = audioCtx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), time);
+      gain.connect(panner);
+      panner.connect(analyser);
+    } else {
+      gain.connect(analyser);
+    }
     osc.start(time);
     osc.stop(time + duration + 0.02);
   }
@@ -939,14 +966,23 @@
 
     const bassNote = g.bass[idx];
     if (bassNote && NOTES[bassNote]) {
-      triggerTone(NOTES[bassNote], time, g.pad ? stepDur * 3.8 : stepDur * 1.6, g.bassWave, g.pad ? 0.36 : 0.30, g.filterBase * barPhase);
+      triggerTone(
+        NOTES[bassNote],
+        time,
+        g.pad ? stepDur * 3.8 : stepDur * 1.6,
+        g.bassWave,
+        g.pad ? 0.36 : 0.30,
+        g.filterBase * barPhase,
+        Math.sin(stepIdx * 0.35) * 0.22
+      );
     }
 
     const arpNote = g.arp[idx];
     if (arpNote && NOTES[arpNote]) {
-      triggerTone(NOTES[arpNote], time, g.pad ? stepDur * 2.6 : stepDur * 0.9, g.arpWave, g.pad ? 0.16 : 0.14, g.filterBase * 2.4 * barPhase);
+      const arpPan = Math.sin(stepIdx * 0.9) * 0.68;
+      triggerTone(NOTES[arpNote], time, g.pad ? stepDur * 2.6 : stepDur * 0.9, g.arpWave, g.pad ? 0.16 : 0.14, g.filterBase * 2.4 * barPhase, arpPan);
       if (g.pad && idx % 4 === 0) {
-        triggerTone(NOTES[arpNote] * 1.498, time, stepDur * 3.6, 'triangle', 0.09, 1400);
+        triggerTone(NOTES[arpNote] * 1.498, time, stepDur * 3.6, 'triangle', 0.09, 1400, -arpPan);
       }
     }
   }
@@ -1116,6 +1152,8 @@
   // ==========================================================================
   const normSpec = new Float32Array(256);
   const normWave = new Float32Array(256);
+  const normWaveX = new Float32Array(256);
+  const normWaveY = new Float32Array(256);
 
   function sampleAudioSignal(dt) {
     const t = state.time;
@@ -1144,6 +1182,31 @@
         const idx = (zeroIdx + i * 2) % timeData.length;
         normWave[i] = Math.max(-1, Math.min(1, ((timeData[idx] - 128) / 128) * state.gain));
       }
+
+      // Extract Stereo X (Left) & Y (Right) channels for X-Y Oscilloscope
+      if (analyserL && analyserR) {
+        analyserL.getByteTimeDomainData(timeDataL);
+        analyserR.getByteTimeDomainData(timeDataR);
+        let lrDiff = 0;
+        for (let i = 0; i < 256; i++) {
+          lrDiff += Math.abs(timeDataL[i * 2] - timeDataR[i * 2]);
+        }
+        const isMono = lrDiff / (256 * 128) < 0.008;
+        for (let i = 0; i < 256; i++) {
+          const idx = i * 2;
+          const xVal = ((timeDataL[idx] - 128) / 128) * state.gain;
+          // If input is mono (e.g. single mic), use short quadrature tap so X-Y plot forms a 2D figure
+          const yRaw = isMono ? timeDataL[(idx + 14) % timeDataL.length] : timeDataR[idx];
+          const yVal = ((yRaw - 128) / 128) * state.gain;
+          normWaveX[i] = Math.max(-1, Math.min(1, xVal));
+          normWaveY[i] = Math.max(-1, Math.min(1, yVal));
+        }
+      } else {
+        for (let i = 0; i < 256; i++) {
+          normWaveX[i] = normWave[i];
+          normWaveY[i] = normWave[(i + 16) % 256];
+        }
+      }
     } else {
       const beatFreq = 2.05;
       const beatPhase = (t * beatFreq) % 1;
@@ -1169,6 +1232,16 @@
           Math.sin(x * 2.5 - t * 4.7) * 0.24 +
           Math.sin(x * 6.0 + t * 8.2) * (0.1 + 0.14 * snareEnv);
         normWave[i] = Math.max(-1, Math.min(1, w * state.gain * 0.72));
+
+        // Quadrature / harmonic pair for X-Y preview
+        const px =
+          Math.sin(x + t * 2.4) * (0.46 + 0.28 * kickEnv) +
+          Math.cos(x * 1.5 - t * 1.7) * 0.24;
+        const py =
+          Math.cos(x * 1.5 + t * 2.1) * (0.44 + 0.3 * kickEnv) +
+          Math.sin(x * 3.0 + t * 3.2) * (0.16 + 0.18 * snareEnv);
+        normWaveX[i] = Math.max(-1, Math.min(1, px * state.gain * 0.78));
+        normWaveY[i] = Math.max(-1, Math.min(1, py * state.gain * 0.78));
       }
     }
 
@@ -1312,48 +1385,144 @@
     }
   }
 
-  function drawOscilloscope(ramp, dt) {
-    const decay = Math.pow(0.08, dt * (1.2 + state.speed * 0.5));
-    for (let i = 0; i < scopeTrail.length; i++) scopeTrail[i] *= decay;
+  function drawAxisText(x, y, str, colorIdx) {
+    for (let i = 0; i < str.length; i++) {
+      setCell(x + i, y, str[i], colorIdx);
+    }
+  }
 
-    const midY = (rows - 1) * 0.5;
-    const amp = rows * 0.44;
-    let prevY = null;
-
-    for (let x = 0; x < cols; x++) {
-      const sx = state.mirror ? Math.abs((x / Math.max(1, cols - 1)) * 2 - 1) : x / Math.max(1, cols - 1);
-      const idx = Math.min(255, Math.floor(sx * 255));
-      const y = Math.round(midY - normWave[idx] * amp);
-
-      if (prevY !== null) {
-        const y0 = Math.min(prevY, y);
-        const y1 = Math.max(prevY, y);
-        for (let yy = y0; yy <= y1; yy++) {
-          if (yy >= 0 && yy < rows) scopeTrail[yy * cols + x] = 1.0;
-        }
-      } else if (y >= 0 && y < rows) {
-        scopeTrail[y * cols + x] = 1.0;
+  function plotScopeSegment(x0, y0, x1, y1, val) {
+    let dx = Math.abs(x1 - x0);
+    let dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+    let cx = x0;
+    let cy = y0;
+    for (let step = 0; step < 96; step++) {
+      if (cx >= 0 && cx < cols && cy >= 0 && cy < rows) {
+        scopeTrail[cy * cols + cx] = Math.max(scopeTrail[cy * cols + cx], val);
       }
+      if (cx === x1 && cy === y1) break;
+      const e2 = err * 2;
+      if (e2 > -dy) { err -= dy; cx += sx; }
+      if (e2 < dx) { err += dx; cy += sy; }
+    }
+  }
 
-      const ey = Math.round(midY - normWave[(idx + 32) % 256] * 0.48 * amp);
-      if (ey >= 0 && ey < rows) scopeTrail[ey * cols + x] = Math.max(scopeTrail[ey * cols + x], 0.52);
-      prevY = y;
+  function drawScopeAxes(centerCol, centerRow) {
+    const stepX = Math.max(6, Math.round(cols / 10));
+    const stepY = Math.max(3, Math.round(rows / 6));
+
+    // Subtle quadrant graticule dots at major grid intersections
+    for (let y = centerRow % stepY; y < rows; y += stepY) {
+      if (y === centerRow) continue;
+      for (let x = centerCol % stepX; x < cols; x += stepX) {
+        if (x === centerCol) continue;
+        setCell(x, y, '·', 2);
+      }
     }
 
-    const centerRow = Math.floor(midY);
-    const centerCol = Math.floor(cols / 2);
+    // Horizontal X-axis across center row with division ticks
+    for (let x = 0; x < cols; x++) {
+      const isTick = Math.abs(x - centerCol) % stepX === 0;
+      setCell(x, centerRow, isTick ? '┼' : '─', isTick ? 9 : 6);
+    }
+
+    // Vertical Y-axis along center column with division ticks
+    for (let y = 0; y < rows; y++) {
+      const isTick = Math.abs(y - centerRow) % stepY === 0;
+      setCell(centerCol, y, isTick ? '┼' : '│', isTick ? 9 : 6);
+    }
+
+    setCell(centerCol, centerRow, '┼', 12);
+  }
+
+  function drawScopeLabels(centerCol, centerRow, isXY) {
+    setCell(cols - 1, centerRow, '►', 14);
+    setCell(centerCol, 0, '▲', 14);
+    const xLabel = isXY ? 'X(L)' : '+X';
+    const yLabel = isXY ? 'Y(R)' : '+Y';
+    drawAxisText(Math.max(0, cols - xLabel.length - 1), Math.max(0, centerRow - 1), xLabel, 13);
+    drawAxisText(1, Math.max(0, centerRow - 1), '-X', 11);
+    drawAxisText(Math.min(cols - yLabel.length, centerCol + 2), 0, yLabel, 13);
+    drawAxisText(Math.min(cols - 2, centerCol + 2), rows - 1, '-Y', 11);
+    if (centerRow + 1 < rows && centerCol + 1 < cols) {
+      setCell(centerCol + 1, centerRow + 1, '0', 10);
+    }
+  }
+
+  function drawOscilloscope(ramp, dt) {
+    const isXY = state.scopeMode === 'xy';
+    const decay = Math.pow(isXY ? 0.05 : 0.025, dt * (1.3 + state.speed * 0.5));
+    for (let i = 0; i < scopeTrail.length; i++) scopeTrail[i] *= decay;
+
+    const midX = (cols - 1) * 0.5;
+    const midY = (rows - 1) * 0.5;
+    const centerCol = Math.round(midX);
+    const centerRow = Math.round(midY);
+
+    if (isXY) {
+      // Aspect-corrected Cartesian X (Left) vs Y (Right) oscilloscope plot
+      const ry = rows * 0.43;
+      const rx = Math.min(cols * 0.44, ry * (cellH / cellW));
+      let prevX = null;
+      let prevY = null;
+
+      for (let i = 0; i < 256; i++) {
+        const gx = Math.round(midX + normWaveX[i] * rx);
+        const gy = Math.round(midY - normWaveY[i] * ry);
+        if (prevX !== null) {
+          plotScopeSegment(prevX, prevY, gx, gy, 1.0);
+          if (state.mirror) {
+            plotScopeSegment(cols - 1 - prevX, prevY, cols - 1 - gx, gy, 0.72);
+            plotScopeSegment(prevX, rows - 1 - prevY, gx, rows - 1 - gy, 0.72);
+          }
+        } else if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) {
+          scopeTrail[gy * cols + gx] = 1.0;
+        }
+        prevX = gx;
+        prevY = gy;
+      }
+    } else {
+      // Classic Y-T Oscilloscope (Time on X-axis, Amplitude on Y-axis)
+      const amp = rows * 0.43;
+      let prevY = null;
+
+      for (let x = 0; x < cols; x++) {
+        const sx = state.mirror ? Math.abs((x / Math.max(1, cols - 1)) * 2 - 1) : x / Math.max(1, cols - 1);
+        const idx = Math.min(255, Math.floor(sx * 255));
+        const y = Math.round(midY - normWave[idx] * amp);
+
+        if (prevY !== null) {
+          const y0 = Math.min(prevY, y);
+          const y1 = Math.max(prevY, y);
+          for (let yy = y0; yy <= y1; yy++) {
+            if (yy >= 0 && yy < rows) scopeTrail[yy * cols + x] = 1.0;
+          }
+        } else if (y >= 0 && y < rows) {
+          scopeTrail[y * cols + x] = 1.0;
+        }
+
+        const ey = Math.round(midY - normWave[(idx + 32) % 256] * 0.48 * amp);
+        if (ey >= 0 && ey < rows) scopeTrail[ey * cols + x] = Math.max(scopeTrail[ey * cols + x], 0.45);
+        prevY = y;
+      }
+    }
+
+    // Draw X & Y axes under waveform, then overlay waveform, then crisp endpoint labels
+    drawScopeAxes(centerCol, centerRow);
+
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const v = scopeTrail[y * cols + x];
-        if (v > 0.05) {
+        if (v > 0.08) {
           setCell(x, y, v > 0.85 ? ramp[ramp.length - 1] : mapGlyph(ramp, v), mapColorIdx(v));
-        } else if (y === centerRow && x % 4 === 0) {
-          setCell(x, y, '·', 2);
-        } else if (x === centerCol && y % 3 === 0) {
-          setCell(x, y, '┆', 2);
         }
       }
     }
+
+    drawScopeLabels(centerCol, centerRow, isXY);
   }
 
   function drawRadial(ramp) {
@@ -1743,11 +1912,36 @@
     });
   }
 
+  function setScopeMode(mode, shouldAnnounce = true) {
+    state.scopeMode = mode === 'xy' ? 'xy' : 'yt';
+    scopeModeButtons.forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.scopeMode === state.scopeMode));
+    });
+    if (scopeTrail) scopeTrail.fill(0);
+    if (state.pattern === 'waveform') {
+      hudPattern.textContent = state.scopeMode === 'xy' ? 'OSCILLOSCOPE X-Y' : 'OSCILLOSCOPE Y-T';
+    }
+    saveSettings();
+    if (shouldAnnounce) {
+      announce(`Oscilloscope switched to ${state.scopeMode === 'xy' ? 'X-Y vector' : 'Y-T time'} mode`);
+    }
+  }
+
+  scopeModeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => setScopeMode(btn.dataset.scopeMode));
+  });
+
   function selectPattern(id, shouldAnnounce = true) {
     const found = PATTERNS.find((p) => p.id === id);
     if (!found) return;
     state.pattern = found.id;
-    hudPattern.textContent = found.name.toUpperCase();
+    hudPattern.textContent =
+      found.id === 'waveform'
+        ? state.scopeMode === 'xy'
+          ? 'OSCILLOSCOPE X-Y'
+          : 'OSCILLOSCOPE Y-T'
+        : found.name.toUpperCase();
+    scopeModeGroup.classList.toggle('is-hidden', found.id !== 'waveform');
     updatePressedButtons(patternButtonsEl, found.id, 'pattern');
     if (scopeTrail) scopeTrail.fill(0);
     if (orbitTrail) orbitTrail.fill(0);
@@ -2063,6 +2257,8 @@
       muteBtn.click();
     } else if (k === 's') {
       crtBtn.click();
+    } else if (k === 'x' && state.pattern === 'waveform') {
+      setScopeMode(state.scopeMode === 'xy' ? 'yt' : 'xy');
     }
   });
 
@@ -2079,6 +2275,7 @@
   syncSchemeUI();
   buildPatternButtons();
   renderThemeSwatches();
+  setScopeMode(state.scopeMode, false);
   setSource(state.source, false);
   applyTheme(state.themeId, false);
   selectPattern(state.pattern, false);

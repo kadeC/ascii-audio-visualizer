@@ -234,7 +234,8 @@ button:active:not(:disabled) {
   gap: 0.15rem;
 }
 
-.source-btn {
+.source-btn,
+.seg-btn {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
@@ -246,14 +247,25 @@ button:active:not(:disabled) {
   cursor: pointer;
 }
 
-.source-btn:hover {
+.source-btn:hover,
+.seg-btn:hover {
   color: var(--fg);
 }
 
-.source-btn[aria-pressed="true"] {
+.source-btn[aria-pressed="true"],
+.seg-btn[aria-pressed="true"] {
   background: var(--primary);
   color: var(--primary-fg);
   border-color: var(--primary);
+}
+
+.segmented-compact {
+  padding: 0.12rem;
+}
+
+.segmented-compact .seg-btn {
+  padding: 0.16rem 0.5rem;
+  font-size: 0.72rem;
 }
 
 .input-subcontrols {
