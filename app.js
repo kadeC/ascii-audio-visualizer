@@ -13,6 +13,7 @@
     { id: 'plasma',    name: 'Plasma Field', short: '6' },
     { id: 'lissajous', name: 'Orbit Rings',  short: '7' },
     { id: 'fire',      name: 'EQ Flame',     short: '8' },
+    { id: 'ferrofluid',name: 'Ferrofluid',   short: '9' },
   ];
 
   const THEMES = [
@@ -226,6 +227,18 @@
   let matrixDrops = [];
   let fireGrid = null;
   let orbitTrail = null;
+  let ferroGrid = null;
+  const ferroState = {
+    field: 0.35,
+    phase: 0,
+    droplets: [
+      { angle: 0.2,  dist: 0.56, vel: 0, radius: 0.14, freqBin: 16, orbitSpeed: 0.55 },
+      { angle: 1.45, dist: 0.62, vel: 0, radius: 0.12, freqBin: 48, orbitSpeed: -0.48 },
+      { angle: 2.75, dist: 0.58, vel: 0, radius: 0.13, freqBin: 86, orbitSpeed: 0.62 },
+      { angle: 4.10, dist: 0.60, vel: 0, radius: 0.11, freqBin: 128, orbitSpeed: -0.58 },
+      { angle: 5.35, dist: 0.55, vel: 0, radius: 0.12, freqBin: 170, orbitSpeed: 0.44 },
+    ],
+  };
 
   let themePaletteLUT = [];
   let activeTheme = THEMES[0];
@@ -1295,6 +1308,7 @@
     scopeTrail = new Float32Array(cols * rows);
     orbitTrail = new Float32Array(cols * rows);
     fireGrid = new Float32Array(cols * rows);
+    ferroGrid = new Float32Array(cols * rows);
     terrainHistory = [];
     matrixDrops = Array.from({ length: cols }, () => ({
       y: Math.random() * rows,
@@ -1741,6 +1755,149 @@
     }
   }
 
+  function drawFerrofluid(ramp, dt) {
+    // 1. Update viscous magnetic field & spring-coupled orbiting metaball droplets
+    const targetField = Math.min(1.25, state.bandLow * 0.85 + state.bandMid * 0.35 + state.beatPulse * 0.55);
+    const riseRate = targetField > ferroState.field ? 12.0 : 4.2;
+    ferroState.field += (targetField - ferroState.field) * Math.min(1, dt * riseRate);
+    ferroState.phase += dt * (0.55 + state.bandMid * 1.15) * state.speed;
+
+    const field = ferroState.field;
+    const rot = ferroState.phase;
+    const droplets = ferroState.droplets;
+    const dropPositions = [];
+
+    for (let i = 0; i < droplets.length; i++) {
+      const d = droplets[i];
+      const spec = normSpec[d.freqBin] || 0;
+      d.angle += dt * d.orbitSpeed * (0.65 + state.bandMid * 0.9) * state.speed;
+      const targetDist = 0.42 + field * 0.34 + spec * 0.32 + state.beatPulse * 0.14;
+      const springAcc = (targetDist - d.dist) * 26.0 - d.vel * 5.6;
+      d.vel += springAcc * dt;
+      d.dist = Math.max(0.28, Math.min(1.06, d.dist + d.vel * dt));
+
+      const rDyn = d.radius * (0.82 + spec * 0.48 + state.beatPulse * 0.18);
+      const dx = Math.cos(d.angle) * d.dist;
+      const dy = Math.sin(d.angle) * d.dist;
+      dropPositions.push({ x: dx, y: dy, r2: rDyn * rDyn });
+      if (state.mirror) {
+        dropPositions.push({ x: -dx, y: dy, r2: rDyn * rDyn * 0.85 });
+      }
+    }
+
+    // 2. Pass 1: Evaluate Rosensweig spiked core + metaball droplet potential field
+    const cx = (cols - 1) * 0.5;
+    const cy = (rows - 1) * 0.5;
+    const aspect = cellW / cellH;
+    const scale = Math.max(1, Math.min(cx * aspect, cy) * 0.84);
+    const invScale = 1 / scale;
+
+    const spikeCount = 10;
+    const baseR = 0.40 + field * 0.13;
+    const primaryAmp = 0.13 + field * 0.36;
+    const secondaryAmp = 0.03 + state.bandHigh * 0.14;
+
+    for (let y = 0; y < rows; y++) {
+      const v = (y - cy) * invScale;
+      const rowOff = y * cols;
+      for (let x = 0; x < cols; x++) {
+        const u = (x - cx) * aspect * invScale;
+        const r2 = u * u + v * v;
+        const r = Math.sqrt(r2);
+
+        let theta = Math.atan2(v, u);
+        if (state.mirror) theta = Math.abs(theta);
+        const normAngle = ((theta + Math.PI) / (Math.PI * 2)) % 1;
+        const specIdx = Math.floor(normAngle * 140) % 140;
+        const localSpec = normSpec[specIdx];
+
+        // Sharply pointed Rosensweig magnetic spikes (high-exponent cosine crests)
+        const c1 = 0.5 + 0.5 * Math.cos(theta * spikeCount - rot);
+        const spike1 = Math.pow(c1, 2.7) * (primaryAmp + localSpec * 0.24);
+
+        const c2 = 0.5 + 0.5 * Math.cos(theta * (spikeCount * 2) + rot * 1.65);
+        const spike2 = Math.pow(c2, 3.2) * secondaryAmp;
+
+        const contourR = baseR + spike1 + spike2;
+        let pot = (contourR * contourR) / (r2 + 0.042);
+
+        // Smooth metaball union with orbiting ferro-droplets (creates stretching liquid necks)
+        for (let k = 0; k < dropPositions.length; k++) {
+          const dp = dropPositions[k];
+          const ddx = u - dp.x;
+          const ddy = v - dp.y;
+          pot += dp.r2 / (ddx * ddx + ddy * ddy + 0.0065);
+        }
+
+        ferroGrid[rowOff + x] = pot;
+      }
+    }
+
+    // 3. Pass 2: 3D surface normal & wet metallic specular/rim shading in ASCII
+    // Subtle moving key light to catch glossy liquid curves
+    const lx = -0.58 + Math.sin(rot * 0.6) * 0.16;
+    const ly = -0.66 + Math.cos(rot * 0.5) * 0.14;
+    const lz = 0.48;
+    const lLen = Math.hypot(lx, ly, lz);
+    const lnx = lx / lLen, lny = ly / lLen, lnz = lz / lLen;
+
+    // Secondary rim light from bottom-right
+    const r2x = 0.62, r2y = 0.58, r2z = 0.52;
+
+    for (let y = 0; y < rows; y++) {
+      const rowOff = y * cols;
+      const yUp = Math.max(0, y - 1) * cols;
+      const yDn = Math.min(rows - 1, y + 1) * cols;
+      const v = (y - cy) * invScale;
+
+      for (let x = 0; x < cols; x++) {
+        const pot = ferroGrid[rowOff + x];
+
+        if (pot < 0.96) {
+          // Subtle magnetic flux shimmer right outside energized spike tips
+          if (pot > 0.76 && field > 0.32) {
+            const aura = (pot - 0.76) / 0.20;
+            if (aura * field > 0.26 && ((x * 7 + y * 13) % 3 === 0)) {
+              setCell(x, y, '·', Math.min(7, 2 + Math.floor(aura * 5)));
+            }
+          }
+          continue;
+        }
+
+        const xLt = Math.max(0, x - 1);
+        const xRt = Math.min(cols - 1, x + 1);
+        const gx = (ferroGrid[rowOff + xRt] - ferroGrid[rowOff + xLt]) * 0.5;
+        const gy = (ferroGrid[yDn + x] - ferroGrid[yUp + x]) * 0.5;
+
+        // 3D normal from potential gradient (steeper near spikes/edges, rounded inside)
+        const gz = 0.28 + Math.min(0.95, (pot - 0.96) * 0.35);
+        const nLen = Math.hypot(gx, gy, gz) || 1;
+        const nx = -gx / nLen;
+        const ny = -gy / nLen;
+        const nz = gz / nLen;
+
+        // Diffuse + sharp wet specular + counter-rim + crisp edge Fresnel glow
+        const ndl = Math.max(0, nx * lnx + ny * lny + nz * lnz);
+        const hx = lnx, hy = lny, hz = lnz + 1.0;
+        const hLen = Math.hypot(hx, hy, hz);
+        const ndh = Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen);
+        const specHighlight = Math.pow(ndh, 11) * (0.95 + state.bandHigh * 0.45);
+
+        const rimLight = Math.pow(Math.max(0, nx * r2x + ny * r2y + nz * r2z), 3) * 0.42;
+        const edgeRim = Math.exp(-Math.abs(pot - 1.08) * 4.8) * (0.68 + state.beatPulse * 0.32);
+
+        // Dark liquid interior with subtle harmonic oil-ripple reflection
+        const u = (x - cx) * aspect * invScale;
+        const dist = Math.hypot(u, v);
+        const ripple = (0.5 + 0.5 * Math.sin(dist * 17 - rot * 3.2 - field * 4.5)) * 0.14;
+        const darkCore = 0.13 + ndl * 0.24 + ripple;
+
+        const shade = Math.min(1, darkCore + edgeRim * 0.72 + specHighlight + rimLight);
+        setCell(x, y, mapGlyph(ramp, shade), mapColorIdx(shade));
+      }
+    }
+  }
+
   // ==========================================================================
   // 9. CANVAS RENDERER & BACKGROUND-EFFICIENT LOOP
   // ==========================================================================
@@ -1787,15 +1944,16 @@
       clearGrid();
       const ramp = getRamp();
       switch (state.pattern) {
-        case 'spectrum':  drawSpectrum(ramp, dt); break;
-        case 'waveform':  drawOscilloscope(ramp, dt); break;
-        case 'radial':    drawRadial(ramp); break;
-        case 'terrain':   drawTerrain(ramp); break;
-        case 'matrix':    drawMatrix(ramp, dt); break;
-        case 'plasma':    drawPlasma(ramp); break;
-        case 'lissajous': drawLissajous(ramp, dt); break;
-        case 'fire':      drawFire(ramp); break;
-        default:          drawSpectrum(ramp, dt);
+        case 'spectrum':   drawSpectrum(ramp, dt); break;
+        case 'waveform':   drawOscilloscope(ramp, dt); break;
+        case 'radial':     drawRadial(ramp); break;
+        case 'terrain':    drawTerrain(ramp); break;
+        case 'matrix':     drawMatrix(ramp, dt); break;
+        case 'plasma':     drawPlasma(ramp); break;
+        case 'lissajous':  drawLissajous(ramp, dt); break;
+        case 'fire':       drawFire(ramp); break;
+        case 'ferrofluid': drawFerrofluid(ramp, dt); break;
+        default:           drawSpectrum(ramp, dt);
       }
     }
     paintGridToCanvas();
@@ -2234,7 +2392,7 @@
       return;
     }
 
-    if (e.key >= '1' && e.key <= '8') {
+    if (e.key >= '1' && e.key <= '9') {
       const p = PATTERNS[parseInt(e.key, 10) - 1];
       if (p) selectPattern(p.id);
       return;

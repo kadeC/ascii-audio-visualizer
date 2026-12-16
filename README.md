@@ -1,6 +1,6 @@
 # ASCII Audio Visualizer
 
-A multiplatform installable ASCII audio visualizer featuring live audio input device selection, native desktop/tab audio capture, drag-and-drop audio file playback, 4 built-in procedural synth grooves, 8 reactive patterns, and 8 color themes.
+A multiplatform installable ASCII audio visualizer featuring live audio input device selection, native desktop/tab audio capture, drag-and-drop audio file playback, 4 built-in procedural synth grooves, 9 reactive patterns (including Ferrofluid and X-Y Oscilloscope), and 8 color themes.
 
 Available as:
 - **Native Desktop App** (Electron) for **macOS** (`.dmg` / `.zip`, Apple Silicon & Intel), **Windows** (`.exe` NSIS installer & portable), and **Linux** (`.AppImage` & `.deb`)
@@ -79,7 +79,8 @@ python3 -m http.server 8080
 | Key | Action |
 |---|---|
 | `Space` | Start / Stop active audio source |
-| `1`–`8` | Switch visualization pattern |
+| `1`–`9` | Switch visualization pattern |
+| `X` | Toggle Oscilloscope Y-T / X-Y mode |
 | `T` | Cycle color theme |
 | `C` | Cycle glyph character set |
 | `F` | Freeze / Resume current frame |
